@@ -1,0 +1,13 @@
+project_id = "orleu-akmola"
+[auth]
+site_url = "https://orleu-akmola.pages.dev"
+additional_redirect_urls = ["http://localhost:5173/login", "https://orleu-akmola.pages.dev/login"]
+enable_signup = false
+[functions.invite-teacher]
+verify_jwt = false
+
+[functions.enrollment]
+verify_jwt = false
+
+[functions.staff-access]
+verify_jwt = false
