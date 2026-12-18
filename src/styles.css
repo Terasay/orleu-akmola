@@ -668,3 +668,5 @@ fieldset .checkbox { padding-block: 5px; }
 @keyframes page-enter { from { opacity: .3; } to { opacity: 1; } }
 @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.issued { font-family: Consolas, monospace; font-size: 1.1rem; user-select: all; }
+.stat-grid ~ .notice, .editor > .notice { margin-block: 12px; }

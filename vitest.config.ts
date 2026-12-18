@@ -1,2 +1,2 @@
 import {defineConfig} from 'vitest/config'
-export default defineConfig({test:{include:['tests/**/*.test.ts'],testTimeout:20000,hookTimeout:25000}})
+export default defineConfig({resolve:{alias:{'npm:zod@4':'zod'}},test:{include:['tests/**/*.test.ts'],testTimeout:20000,hookTimeout:25000}})

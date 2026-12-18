@@ -1,4 +1,4 @@
-import {useState,type FormEvent} from 'react'
+import {useState,type ChangeEvent,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
 import {currency,useText} from '../lib/i18n'
 import {Empty,Feedback,Language} from '../components/ui'
@@ -6,22 +6,18 @@ import {usePeriod,useTrainer} from '../components/Enrollment'
 import {useLoad} from '../hooks/usePortal'
 import {exportWorkbook} from '../lib/excel'
 import {confirmPayment,deleteContact,deleteGroup,learning,manageContacts,manageGroups,markLearning,normalizeInvite,normalizePhone,saveContact,trainings,upsertGroup,type Cohort,type Contact,type Learner,type Training} from '../lib/enrollment'
-import {allowed,officialPayment,type Data,type Staff} from '../lib/model'
+import {failureKey} from '../lib/failure'
+import {allowed,minPrice,officialPayment,type Data,type Staff} from '../lib/model'
 
 const text=(form:FormData,name:string)=>String(form.get(name)??'').trim()
 const blank:Cohort={id:'',course_id:'',teacher_id:null,self_paced:false,name:'',price:0,capacity:25,starts_on:null,ends_on:null,enrollment:'open',whatsapp:'',payment_url:''}
-const known=['capacity_conflict','group_in_use','invalidPhone','invalidPayment','invalidInvite','invalidPeriod','cohorts_one_waitlist','group_full','duplicate_reference','invalid_reference','not_pending']
-const failure=(error:unknown)=>{
-  const message=error instanceof Error?error.message:''
-  return known.find(code=>message.includes(code))??(message.includes('foreign key')?'group_in_use':'error')
-}
 function useAction(done:()=>void){
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   async function run(action:()=>Promise<unknown>,after?:()=>void){
     setBusy(true);setMessage('')
     try{await action();after?.();done();setMessage('saved')}
-    catch(error){setMessage(failure(error))}
+    catch(error){setMessage(failureKey(error,'group_in_use'))}
     finally{setBusy(false)}
   }
   return {busy,message,run}
@@ -63,7 +59,7 @@ export function GroupsPage({data,staff}:{data:Data;staff:Staff}){
   return <>
     <div className="staff-title"><h1>{t('cohorts')}</h1><button className="button" onClick={()=>setSelected({...blank})}>{t('add')}</button><Language/></div>
     <Feedback pending={loaded.pending} error={loaded.error} retry={loaded.retry}/><Notice message={message}/>
-    {selected&&<GroupForm key={selected.id} group={selected} data={data} courses={courses} busy={busy} save={save} close={()=>setSelected(null)}/>}
+    {selected&&<GroupForm key={selected.id} group={selected} groups={loaded.data??[]} office={office} data={data} courses={courses} busy={busy} save={save} close={()=>setSelected(null)}/>}
     {groups.length?<div className="panel nonsurface table-scroll cohort-table"><table><thead><tr>
       {['course','cohort','period','teacher','seats','cost','status','actions'].map(k=><th key={k}>{t(k)}</th>)}
     </tr></thead><tbody>{groups.map(group=><tr key={group.id}>
@@ -74,16 +70,25 @@ export function GroupsPage({data,staff}:{data:Data;staff:Staff}){
     </tr>)}</tbody></table></div>:loaded.data&&<Empty/>}
   </>
 }
-function GroupForm({group,data,courses,busy,save,close}:{group:Cohort;data:Data;courses:Map<string,string>;busy:boolean;save:(event:FormEvent<HTMLFormElement>)=>void;close:()=>void}){
+function GroupForm({group,groups,office,data,courses,busy,save,close}:{group:Cohort;groups:Cohort[];office:boolean;data:Data;courses:Map<string,string>;busy:boolean;save:(event:FormEvent<HTMLFormElement>)=>void;close:()=>void}){
   const {t,local}=useText()
   const [fixed,setFixed]=useState(!!group.starts_on)
+  // A new cohort takes the course price and the next number. Both can be changed.
+  function prefill(event:ChangeEvent<HTMLSelectElement>){
+    const course=data.courses.find(item=>item.id===event.target.value)
+    const form=event.target.form
+    if(group.id||!course||!form) return
+    const last=Math.max(0,...groups.filter(item=>item.course_id===course.id).map(item=>Number(item.name)||0))
+    ;(form.elements.namedItem('name') as HTMLInputElement).value=String(last+1).padStart(2,'0')
+    ;(form.elements.namedItem('price') as HTMLInputElement).value=String(minPrice(course))
+  }
   return <form className="panel form-grid enrollment-form" onSubmit={save}>
     <h2 className="span-all">{t(group.id?'edit':'newCohort')}</h2>
-    <label>{t('course')}<select name="course" defaultValue={group.course_id} required><option value="">{t('choose')}</option>
+    <label>{t('course')}<select name="course" defaultValue={group.course_id} onChange={prefill} required><option value="">{t('choose')}</option>
       {[...courses].map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label>
     <label>{t('cohortNumber')}<input name="name" defaultValue={group.name} maxLength={100} required/></label>
     <label>{t('seatLimit')}<input name="capacity" type="number" min={1} max={5000} defaultValue={group.capacity} required/></label>
-    <label>{t('cost')} (₸)<input name="price" type="number" min={0} max={100000000} defaultValue={group.price} required/></label>
+    <label>{t('cost')} (₸)<input name="price" type="number" min={0} max={100000000} defaultValue={group.id?group.price:''} required/><small>{t('priceHint')}</small></label>
     <label>{t('enrollmentStatus')}<select name="state" defaultValue={group.enrollment}>
       {['open','next','closed'].map(v=><option key={v} value={v}>{t('cohort_'+v)}</option>)}</select></label>
     <label>{t('teacher')}<select name="teacher" defaultValue={group.self_paced?'self':group.teacher_id??''}><option value="">{t('trainerPending')}</option><option value="self">{t('selfPaced')}</option>
@@ -92,7 +97,7 @@ function GroupForm({group,data,courses,busy,save,close}:{group:Cohort;data:Data;
       <option value="forming">{t('forming')}</option><option value="fixed">{t('fixedPeriod')}</option></select></label>
     {fixed&&<><label>{t('starts')}<input name="starts" type="date" defaultValue={group.starts_on??''} required/></label>
       <label>{t('ends')}<input name="ends" type="date" defaultValue={group.ends_on??''} required/></label></>}
-    <label>{t('groupChat')}<input name="whatsapp" type="url" defaultValue={group.whatsapp} placeholder="https://chat.whatsapp.com/…"/></label>
+    {(office||group.id)&&<label>{t('groupChat')}<input name="whatsapp" type="url" defaultValue={group.whatsapp} placeholder="https://chat.whatsapp.com/…"/></label>}
     <label>{t('cohortPayment')}<input name="payment_url" type="url" defaultValue={group.payment_url} placeholder="https://beles.orleu.edu.kz/courses/course/…"/></label>
     <div className="actions span-all"><button disabled={busy} className="button">{t('save')}</button><button type="button" className="button secondary" onClick={close}>{t('close')}</button></div>
   </form>
@@ -180,9 +185,15 @@ export function Overview({data,staff}:{data:Data;staff:Staff}){
   const stats:[string,number][]=[['courses',data.courses.length],['cohorts',groups.size],
     ...(payments?[['awaitingCount',rows.filter(r=>r.state==='held').length] as [string,number]]:[]),
     ['paidCount',paid.length],['studyingCount',count(paid,'started')],['completedCount',count(paid,'completed')]]
+  // What still prevents learners from enrolling.
+  const hints:[string,string][]=[]
+  if(staff.role==='admin'&&!data.settings?.applications_enabled) hints.push(['hintDisabled','/admin/settings'])
+  if(staff.role!=='teacher'&&allowed(staff,'groups')&&loaded.data&&!loaded.data.groups.some(g=>g.enrollment!=='closed')) hints.push(['hintNoGroups','/admin/groups'])
+  if(staff.role!=='teacher'&&allowed(staff,'courses')&&data.courses.some(c=>c.status==='published'&&!c.payment_url&&minPrice(c)>0)) hints.push(['hintNoPaymentUrl','/admin/courses'])
   return <><div className="staff-title"><h1>{t('overview')}</h1><Language/></div>
     <Feedback pending={loaded.pending} error={loaded.error} retry={loaded.retry}/>
     {loaded.data&&<div className="stat-grid">{stats.map(([label,n])=><div className="panel" key={label}><strong>{n}</strong><span>{t(label)}</span></div>)}</div>}
+    {hints.map(([key,route])=><p className="notice" key={key}>{t(key)} <Link className="text-link" to={route}>{t('open')}</Link></p>)}
     {payments&&<Link className="button overview-link" to="/admin/payments">{t('payments')}</Link>}
   </>
 }

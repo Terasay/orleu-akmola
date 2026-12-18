@@ -17,6 +17,13 @@ const db = <T>({data,error}:{data:T;error:{message:string}|null})=>{
   if(error) throw new Error(error.message)
   return data
 }
+// A server function explains a refusal with a code in its response body.
+export async function callFunction<T>(name:string,body:object):Promise<T>{
+  const {data,error}=await server().functions.invoke(name,{body})
+  if(!error) return data
+  const details=error.context instanceof Response?await error.context.json().catch(()=>null):null
+  throw new Error(details?.code||error.message)
+}
 type DemoStore = Data & { applications:Application[]; staff:Staff[]; audit:Audit[] }
 export const demoAccounts:Staff[]=[
   {id:adminId,role:'admin',email:'admin@example.test'},
@@ -131,7 +138,7 @@ export async function saveCourse(course:Course,cover?:File){
   const {id,variants,teacherIds,...fields}=course
   if(isDemo){
     mutateDemo(data=>{
-      if(data.courses.some(c=>c.slug===course.slug&&c.id!==id)) throw new Error('duplicate')
+      if(data.courses.some(c=>c.slug===course.slug&&c.id!==id)) throw new Error('duplicateSlug')
       const next={...course,id:id||crypto.randomUUID()}
       data.courses=[next,...data.courses.filter(c=>c.id!==id)]
       auditDemo(data,'courses',id?'UPDATE':'INSERT',next.id)
@@ -191,7 +198,7 @@ export async function removeCategory(id:string){
   if(isDemo){
     requireDemoRight('courses')
     mutateDemo(data=>{
-      if(data.courses.some(c=>c.category_id===id)) throw new Error('in_use')
+      if(data.courses.some(c=>c.category_id===id)) throw new Error('inUse')
       data.categories=data.categories.filter(c=>c.id!==id)
       auditDemo(data,'categories','DELETE',id)
     })
@@ -204,7 +211,7 @@ export async function saveTab(item:CatalogTab){
   if(isDemo){
     requireDemoRight('tabs')
     mutateDemo(data=>{
-      if(data.tabs.some(x=>x.slug===item.slug&&x.id!==id)) throw new Error('duplicate')
+      if(data.tabs.some(x=>x.slug===item.slug&&x.id!==id)) throw new Error('duplicateSlug')
       const next={...item,id:id||crypto.randomUUID()}
       const index=data.tabs.findIndex(x=>x.id===id)
       if(index<0) data.tabs.push(next)
@@ -246,9 +253,9 @@ export async function reorderTabs(orderedIds:string[]){
 const mimeExtensions:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}
 async function uploadPhoto(file:File,folder:'teacher-photos'|'course-covers'){
   const extension=mimeExtensions[file.type]
-  if(!extension||file.size>5*1024*1024) throw new Error('photo')
+  if(!extension||file.size>5*1024*1024) throw new Error('photoInvalid')
   if(isDemo){
-    if(file.size>750*1024) throw new Error('photo')
+    if(file.size>750*1024) throw new Error('photoInvalid')
     return new Promise<string>((resolve,reject)=>{
       const reader=new FileReader()
       reader.onload=()=>resolve(String(reader.result))
@@ -282,6 +289,18 @@ export async function saveTeacher(item:Teacher,photo?:File){
     throw error
   }
 }
+export async function removeTeacher(id:string){
+  if(isDemo){
+    requireDemo('admin')
+    mutateDemo(data=>{
+      if(data.courses.some(c=>c.teacherIds.includes(id))) throw new Error('inUse')
+      data.teachers=data.teachers.filter(t=>t.id!==id)
+      auditDemo(data,'teachers','DELETE',id)
+    })
+    return
+  }
+  db(await server().from('teachers').delete().eq('id',id))
+}
 export async function updateProfile(item:Teacher){
   const {id,name_ru,name_kk,specialty_ru,specialty_kk,bio_ru,bio_kk}=item
   if(isDemo){
@@ -305,19 +324,19 @@ export async function saveSettings(settings:Settings){
   db(await server().from('site_settings').upsert(settings))
 }
 export async function invite(email:string,id:string){
-  if(!corporateEmail.test(email)) throw new Error('corporate_email')
+  if(!corporateEmail.test(email)) throw new Error('corporateOnly')
   if(isDemo){
     requireDemo('admin')
     mutateDemo(data=>{
       const teacher=data.teachers.find(t=>t.id===id)
-      if(!teacher||teacher.profile_id||data.staff.some(s=>s.email===email)) throw new Error('unavailable')
+      if(!teacher||teacher.profile_id||data.staff.some(s=>s.email===email)) throw new Error('profile_unavailable')
       teacher.profile_id=crypto.randomUUID()
       data.staff.push({id:teacher.profile_id,role:'teacher',email})
       auditDemo(data,'profiles','INVITE',teacher.profile_id)
     })
     return
   }
-  db(await server().functions.invoke('invite-teacher',{body:{email,teacherId:id}}))
+  await callFunction('invite-teacher',{email,teacherId:id})
 }
 export async function requestPasswordReset(email:string){
   const {error}=await server().auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+'/login'})

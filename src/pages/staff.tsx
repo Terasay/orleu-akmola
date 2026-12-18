@@ -6,12 +6,13 @@ import {Empty,Feedback,Language,PageTitle,Portrait} from '../components/ui'
 import {Accounts} from '../components/Accounts'
 import {useAuth,useLoad} from '../hooks/usePortal'
 import * as api from '../lib/api'
+import {failureKey} from '../lib/failure'
 import {useText} from '../lib/i18n'
 import {applicationsCsv,courseCover,formats,kinds,matches,officialPayment,publications,slugify,statuses,tabFilterModes,type CatalogTab,type Category,type Course,type Data,type Settings,type Staff,type Status,type TabFilterMode,type Teacher} from '../lib/model'
 
 type Refresh = ()=>void
 const emptyCourse:Course={id:'',slug:'',title_ru:'',title_kk:'',description_ru:'',description_kk:'',category_id:'',tab_id:'',payment_url:'',
-  status:'draft',kind:'course',format:'onsite',image:'',featured:false,demo:api.isDemo,teacherIds:[],variants:[{hours:40,price:0}]}
+  status:'draft',kind:'course',format:'onsite',image:'',featured:false,demo:api.isDemo,teacherIds:[],variants:[]}
 const emptyTeacher:Teacher={id:'',name_ru:'',name_kk:'',position_ru:'',position_kk:'',specialty_ru:'',specialty_kk:'',
   bio_ru:'',bio_kk:'',photo:'',published:true}
 const emptySettings:Settings={id:1,address_ru:'',address_kk:'',about_ru:'',about_kk:'',phone:'',email:'',applications_enabled:false}
@@ -44,6 +45,9 @@ export function Login({auth}:{auth:ReturnType<typeof useAuth>}){
       if(temporary){
         const {error}=await api.supabase.functions.invoke('staff-access',{body:{action:'own_password',password}})
         if(error) throw error
+        // Changing the password may end the current session, so the account signs in again.
+        const again=await api.supabase.auth.signInWithPassword({email:auth.staff?.email??'',password})
+        if(again.error) throw again.error
         auth.finishPassword()
         auth.finishInvite()
       }else if(auth.inviteMode){
@@ -80,7 +84,7 @@ export function PasswordPage(){
   if(api.isDemo) return <><StaffHeader title={t('changePassword')}/><p className="notice">{t('demoPassword')}</p></>
   return <><StaffHeader title={t('changePassword')}/><ManagedForm save={async form=>{
     const password=String(form.get('password'))
-    if(password!==form.get('repeat')) throw Error()
+    if(password!==form.get('repeat')) throw Error('passwordError')
     await api.changeOwnPassword(password)
   }}><label>{t('newPassword')}<input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={72} required/></label>
     <label>{t('repeatPassword')}<input name="repeat" type="password" autoComplete="new-password" required/></label></ManagedForm></>
@@ -88,7 +92,7 @@ export function PasswordPage(){
 export function StaffHeader({title,children}:{title:string;children?:ReactNode}){
   return <div className="staff-title"><h1>{title}</h1>{children}<Language/></div>
 }
-function ManagedForm({children,save,onSaved}:{children:ReactNode;save:(form:FormData)=>Promise<void>;onSaved?:()=>void}){
+function ManagedForm({children,save,onSaved,action='save'}:{children:ReactNode;save:(form:FormData)=>Promise<void>;onSaved?:()=>void;action?:string}){
   const {t}=useText()
   const [busy,setBusy]=useState(false)
   const [result,setResult]=useState('')
@@ -98,12 +102,12 @@ function ManagedForm({children,save,onSaved}:{children:ReactNode;save:(form:Form
     setBusy(true)
     setResult('')
     try{await save(form);setResult('saved');onSaved?.()}
-    catch{setResult('error')}
+    catch(error){setResult(failureKey(error))}
     finally{setBusy(false)}
   }
   return <form className="panel form-grid" onSubmit={submit}>{children}
-    <div className="span-all actions"><button className="button" disabled={busy}>{t(busy?'loading':'save')}</button>
-      {result&&<span className={result==='error'?'field-error':'success'} role={result==='error'?'alert':'status'}>{t(result)}</span>}</div>
+    <div className="span-all actions"><button className="button" disabled={busy}>{t(busy?'loading':action)}</button>
+      {result&&<span className={result==='saved'?'success':'field-error'} role={result==='saved'?'status':'alert'}>{t(result)}</span>}</div>
   </form>
 }
 function Pair({field,row,area=false,required=false,max=200}:{field:string;row:object;area?:boolean;required?:boolean;max?:number}){
@@ -180,7 +184,7 @@ export function CourseEditor({data,refresh}:{data:Data;refresh:Refresh}){
       teacherIds:ordered,
       variants:Array.from({length:variants},(_,i)=>({hours:Number(form.get('hours'+i)),price:Number(form.get('price'+i))})),
     }
-    if(!next.title_ru.trim()||!next.title_kk.trim()||new Set(next.variants.map(v=>v.hours+'/'+v.price)).size!==variants) throw Error()
+    if(new Set(next.variants.map(v=>v.hours+'/'+v.price)).size!==variants) throw Error('duplicateVariants')
     if(next.payment_url&&!officialPayment.test(next.payment_url)) throw Error('invalidPayment')
     await api.saveCourse(next,file)
   }
@@ -220,12 +224,12 @@ export function CourseEditor({data,refresh}:{data:Data;refresh:Refresh}){
 export function TabManager({data,refresh}:{data:Data;refresh:Refresh}){
   const {t,local}=useText()
   const [selected,setSelected]=useState<CatalogTab|null>(null)
-  const [error,setError]=useState(false)
+  const [error,setError]=useState('')
   const rows=data.tabs
   async function remove(id:string){
     if(!window.confirm(t('removeConfirm'))) return
-    setError(false)
-    try{await api.removeTab(id);setSelected(null);refresh()}catch{setError(true)}
+    setError('')
+    try{await api.removeTab(id);setSelected(null);refresh()}catch(error){setError(failureKey(error))}
   }
   async function move(index:number,delta:-1|1){
     const target=index+delta
@@ -233,12 +237,12 @@ export function TabManager({data,refresh}:{data:Data;refresh:Refresh}){
     const next=[...rows]
     const [item]=next.splice(index,1)
     next.splice(target,0,item)
-    setError(false)
-    try{await api.reorderTabs(next.map(x=>x.id));refresh()}catch{setError(true)}
+    setError('')
+    try{await api.reorderTabs(next.map(x=>x.id));refresh()}catch(error){setError(failureKey(error))}
   }
   const emptyTab:CatalogTab={id:'',slug:'',title_ru:'',title_kk:'',filter_mode:'custom',sort_order:rows.length+1,visible:true}
   return <><StaffHeader title={t('tabs')}><button className="button" onClick={()=>setSelected(emptyTab)}><Plus size={18}/>{t('add')}</button></StaffHeader>
-    {error&&<Feedback error/>}
+    {error&&<p className="notice closed" role="alert">{t(error)}</p>}
     <div className="table-scroll panel nonsurface"><table><thead><tr><th>{t('title')}</th><th>{t('tabMode')}</th><th>{t('visibility')}</th><th>{t('actions')}</th></tr></thead>
       <tbody>{rows.map((tab,index)=><tr key={tab.id}><th scope="row">{local(tab,'title')}</th><td>{t('tab_'+tab.filter_mode)}</td><td>{t(tab.visible?'shown':'hidden')}</td><td><div className="actions">
         <button type="button" className="icon-button" aria-label={t('moveUp')+' '+local(tab,'title')} disabled={index===0} onClick={()=>void move(index,-1)}><ArrowUp size={16}/></button>
@@ -270,17 +274,17 @@ export function TabManager({data,refresh}:{data:Data;refresh:Refresh}){
 export function Categories({data,refresh}:{data:Data;refresh:Refresh}){
   const {t,local}=useText()
   const [selected,setSelected]=useState<Category|null>(null)
-  const [error,setError]=useState(false)
+  const [error,setError]=useState('')
   const [query,setQuery]=useState('')
   const rows=data.categories.filter(c=>matches(query,local(c,'name')))
   async function remove(id:string){
     if(!window.confirm(t('removeConfirm'))) return
-    setError(false)
-    try{await api.removeCategory(id);setSelected(null);refresh()}catch{setError(true)}
+    setError('')
+    try{await api.removeCategory(id);setSelected(null);refresh()}catch(error){setError(failureKey(error))}
   }
   return <><StaffHeader title={t('categories')}><button className="button" onClick={()=>setSelected({id:'',name_ru:'',name_kk:''})}><Plus size={18}/>{t('add')}</button></StaffHeader>
     <label className="staff-search">{t('search')}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-    {error&&<Feedback error/>}
+    {error&&<p className="notice closed" role="alert">{t(error)}</p>}
     <div className="table-scroll panel nonsurface"><table><thead><tr><th>{t('title')}</th><th>{t('edit')}</th></tr></thead>
       <tbody>{rows.map(c=><tr key={c.id}><th scope="row">{local(c,'name')}</th><td><div className="actions">
         <button className="button secondary" onClick={()=>setSelected(c)}>{t('edit')}</button>
@@ -299,13 +303,21 @@ export function TeacherManager({data,refresh,staff}:{data:Data;refresh:Refresh;s
     if(selected) document.getElementById('teacher-editor')?.focus()
   },[selected])
   const teacher=staff?data.teachers.find(t=>t.profile_id===staff.id):selected
+  const [failure,setFailure]=useState('')
+  async function remove(id:string){
+    if(!window.confirm(t('removeConfirm'))) return
+    setFailure('')
+    try{await api.removeTeacher(id);refresh()}catch(error){setFailure(failureKey(error,'teacherInUse'))}
+  }
   const rows=data.teachers.filter(r=>matches(query,local(r,'name'),local(r,'position')))
   return <><StaffHeader title={t(staff?'profile':'teachers')}>{!staff&&<button className="button" onClick={()=>setSelected({...emptyTeacher})}><Plus size={18}/>{t('add')}</button>}</StaffHeader>
     {!staff&&!selected&&<>
       <label className="staff-search">{t('search')}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      {failure&&<p className="notice closed" role="alert">{t(failure)}</p>}
       {rows.length?<div className="table-scroll panel nonsurface"><table><thead><tr><th>{t('name')}</th><th>{t('position')}</th><th>{t('status')}</th><th>{t('edit')}</th></tr></thead>
       <tbody>{rows.map(item=><tr key={item.id}><th scope="row">{local(item,'name')}</th><td>{local(item,'position')}</td>
-        <td>{t(item.published?'published':'draft')}</td><td><button className="button secondary" onClick={()=>setSelected(item)}>{t('edit')}</button></td></tr>)}</tbody></table></div>:<Empty/>}</>}
+        <td>{t(item.published?'published':'draft')}</td><td><div className="actions"><button className="button secondary" onClick={()=>setSelected(item)}>{t('edit')}</button>
+          {!item.profile_id&&<button className="icon-button danger" aria-label={t('remove')+' '+local(item,'name')} onClick={()=>void remove(item.id)}><Trash2 size={17}/></button>}</div></td></tr>)}</tbody></table></div>:<Empty/>}</>}
     {!teacher&&staff&&<Empty/>}
     {teacher&&<div className="editor" id="teacher-editor" tabIndex={-1} key={teacher.id}>
       {!staff&&<button type="button" className="button secondary" onClick={()=>setSelected(null)}>{translate('К списку преподавателей','Оқытушылар тізіміне')}</button>}
@@ -331,19 +343,19 @@ export function TeacherManager({data,refresh,staff}:{data:Data;refresh:Refresh;s
     </div>}
   </>
 }
-export function Users({data,refresh}:{data:Data;refresh:Refresh}){
+export function Users({data,refresh,staff}:{data:Data;refresh:Refresh;staff:Staff}){
   const {t,local,translate}=useText()
   const unlinked=data.teachers.filter(teacher=>!teacher.profile_id)
-  return <><StaffHeader title={t('users')}/><Accounts/>
+  return <><StaffHeader title={t('users')}/><Accounts teachers={data.teachers} self={staff.id} refresh={refresh}/>
     <div className="table-scroll panel nonsurface"><table><thead><tr><th>{t('name')}</th><th>{t('status')}</th></tr></thead>
       <tbody>{data.teachers.map(item=><tr key={item.id}><th scope="row">{local(item,'name')}</th>
         <td>{item.profile_id?translate('Учётная запись привязана','Есептік жазба байланыстырылған'):translate('Без учётной записи','Есептік жазбасы жоқ')}</td></tr>)}</tbody></table></div>
     <div className="editor"><h2>{t('invite')}</h2>{api.isDemo&&<p className="notice">{translate('Учётная запись создаётся только в браузере.','Есептік жазба тек браузерде жасалады.')}</p>}
-      {unlinked.length?<ManagedForm save={async form=>{await api.invite(z.email().parse(field(form,'email')),field(form,'teacher'));refresh()}}>
+      {unlinked.length?<><p className="notice">{t('inviteHint')}</p><ManagedForm action="sendInvite" save={async form=>{await api.invite(z.email().parse(field(form,'email')),field(form,'teacher'));refresh()}}>
         <label>{t('teacher')}<select name="teacher" required><option value="">{t('choose')}</option>
           {unlinked.map(teacher=><option key={teacher.id} value={teacher.id}>{local(teacher,'name')}</option>)}</select></label>
         <label>{t('corporateEmail')}<input name="email" type="email" placeholder="name@orleu.edu.kz" maxLength={160} required/></label>
-      </ManagedForm>:<Empty/>}</div></>
+      </ManagedForm></>:<Empty/>}</div></>
 }
 export function SettingsForm({data,refresh}:{data:Data;refresh:Refresh}){
   const {t}=useText()

@@ -226,6 +226,28 @@ describe('database authorization',()=>{
     await choose('authenticated',created)
     expect((await pg.query('select id from public.enrollments')).rows).toEqual([])
   })
+  it('lets the administrator manage every reference section directly',async()=>{
+    await choose('authenticated',admin)
+    const insert=async(table:string,row:Record<string,unknown>)=>{
+      const keys=Object.keys(row)
+      return (await pg.query<{id:string}>(`insert into public.${table}(${keys.join()}) values (${keys.map((_,i)=>'$'+(i+1)).join()}) returning id`,Object.values(row))).rows[0].id
+    }
+    const names={name_ru:'Тест 2',name_kk:'Тест 2'}
+    const person=await insert('teachers',{...names,position_ru:'',position_kk:'',specialty_ru:'',specialty_kk:'',bio_ru:'',bio_kk:'',photo:'',published:true})
+    const category=await insert('categories',names)
+    const tab=await insert('catalog_tabs',{slug:'extra',title_ru:'Ещё',title_kk:'Тағы',filter_mode:'custom',sort_order:9,visible:true})
+    const contact=await insert('course_contacts',{name:'Демо 2',phone:'77000000003',position_ru:'Методист',position_kk:'Әдіскер',course_id:null})
+    await pg.query('update public.catalog_tabs set sort_order=1 where id=$1',[tab])
+    await pg.query(`insert into public.site_settings select * from public.site_settings on conflict(id) do update set applications_enabled=true`)
+    const course={slug:'full-setup',title_ru:'Курс',title_kk:'Курс',description_ru:'',description_kk:'',category_id:category,tab_id:tab,kind:'course',format:'online',status:'published',
+      image:'',payment_url:payment,featured:false,demo:false}
+    const {id}=(await pg.query<{id:string}>('select public.save_course(null,$1,$2,$3) as id',[JSON.stringify(course),'[{"hours":36,"price":21000}]','{'+person+'}'])).rows[0]
+    await expect(pg.query('delete from public.teachers where id=$1',[person])).rejects.toThrow(/foreign key/)
+    await expect(pg.query('delete from public.categories where id=$1',[category])).rejects.toThrow(/foreign key/)
+    await expect(pg.query('select public.save_course(null,$1,$2,$3)',[JSON.stringify(course),'[{"hours":36,"price":21000}]','{}'])).rejects.toThrow(/courses_slug_key/)
+    expect((await pg.query('select public.remove_course($1) as archived',[id])).rows).toEqual([{archived:false}])
+    for(const [table,row] of [['teachers',person],['categories',category],['catalog_tabs',tab],['course_contacts',contact]]) await pg.query(`delete from public.${table} where id=$1`,[row])
+  })
   it('limits office staff to granted rights',async()=>{
     const cohort="insert into public.cohorts(course_id,name,capacity,price,enrollment) values ($1,'office',5,0,'closed')"
     const contact="insert into public.course_contacts(name,phone,position_ru,position_kk) values('Демо','','Методист','Әдіскер')"

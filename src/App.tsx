@@ -113,7 +113,7 @@ export default function App(){
       <Route path="tabs" element={staffPage(<TabManager data={staffData} refresh={refresh}/>)}/>
       <Route path="categories" element={staffPage(<Categories data={staffData} refresh={refresh}/>)}/>
       <Route path="teachers" element={staffPage(<TeacherManager data={staffData} refresh={refresh}/>)}/>
-      <Route path="users" element={staffPage(<StaffUsers data={staffData} refresh={refresh}/>)}/>
+      <Route path="users" element={staff&&staffPage(<StaffUsers data={staffData} refresh={refresh} staff={staff}/>)}/>
       <Route path="applications" element={staffPage(<Applications data={staffData} office/>)}/>
       <Route path="settings" element={staffPage(<SettingsForm data={staffData} refresh={refresh}/>)}/>
       <Route path="audit" element={<AuditLog/>}/>
