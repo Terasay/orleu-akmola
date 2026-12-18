@@ -2,6 +2,8 @@
 
 Портал записи на курсы Акмолинского филиала «Өрлеу» с интерфейсом RU/KZ. Слушатель выбирает курс, заполняет данные и оплачивает. После подтверждения оплаты он попадает в список участников и получает ссылку на WhatsApp-группу потока. Сотрудники работают в панели с индивидуальными правами.
 
+Сайт: [orleu-akmola.pages.dev](https://orleu-akmola.pages.dev/). Перенос на базу заказчика описан в [инструкции по запуску на своей базе](docs/HANDOVER.md), работа в панели — в [памятке администратора](docs/ADMIN.md).
+
 ## Локальный запуск
 
 Требуется Node.js 22.12+ или актуальная LTS-версия.
@@ -42,7 +44,7 @@ npm run e2e
    npx supabase login
    npx supabase link --project-ref YOUR_PROJECT_REF
    npx supabase db push
-   npx supabase secrets set PORTAL_ORIGINS=http://localhost:5173,https://YOUR_SITE.pages.dev
+   npx supabase secrets set PORTAL_PUBLIC_URL=https://YOUR_SITE.pages.dev PORTAL_ORIGINS=http://localhost:5173,https://YOUR_SITE.pages.dev
    npx supabase functions deploy enrollment staff-access invite-teacher --no-verify-jwt
    ```
 
