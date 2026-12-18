@@ -164,16 +164,6 @@ svg {
   color: #102a43;
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(40px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 .title {
   text-align: center;
   font-size: 42px;
@@ -370,7 +360,7 @@ input[aria-invalid=true], select[aria-invalid=true] { border-color: #ac3239; }
 .price-table td:not(.price-enroll) { white-space: nowrap; }
 .price-table .button { min-height: 36px; padding: 7px 12px; background: #f5a623; color: #102a43; font-weight: 800; }
 .price-table .button:hover { background: #ffb83d; }
-.table-scroll { overflow: auto; }
+.table-scroll { position: relative; overflow: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 td, th { padding: 12px 14px; text-align: left; border-bottom: 1px solid #e4e7ec; vertical-align: top; }
 thead th { white-space: nowrap; background: #eef4ff; color: #1763b6; }
@@ -664,3 +654,17 @@ fieldset .checkbox { padding-block: 5px; }
   .enrollment-form .button { width: 100%; }
 }
 @media print { .demo-strip { display: none; } }
+
+/* Переходы: страница и новые карточки появляются мягко, заглушка видна только при долгой загрузке */
+.page-enter { animation: page-enter .22s ease-out; }
+.course-card, .teacher-card { animation: appear .25s ease-out; }
+.editor, .enrollment-form { animation: settle .2s ease-out; }
+.button, .catalog-tab, .lang-btn, .sidebar nav a, .icon-button { transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+.seat-bar i { transition: width .4s ease; }
+.card-art, .cover { background: #e8edf3; }
+.skeleton { display: grid; gap: 14px; padding-block: 8px; animation: appear .3s ease-out .25s backwards; }
+.skeleton i { display: block; height: 96px; border-radius: 16px; background: linear-gradient(90deg, #e9eef5 25%, #f5f8fc 50%, #e9eef5 75%) 0 0 / 300% 100%; animation: shimmer 1.5s linear infinite; }
+.skeleton i:first-of-type { width: 45%; height: 34px; border-radius: 10px; }
+@keyframes page-enter { from { opacity: .3; } to { opacity: 1; } }
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }

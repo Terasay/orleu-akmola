@@ -6,6 +6,8 @@ import {ContactsPage,GroupsPage,LearningPage,Overview,PaymentsPage} from './page
 import {EnrollmentReceipt,RegistrationPage} from './components/Enrollment'
 import {useAuth,useLoad} from './hooks/usePortal'
 import {isDemo,readData} from './lib/api'
+import {remember} from './lib/cache'
+import {visibleGroups} from './lib/enrollment'
 import {useText} from './lib/i18n'
 import {allowed,type AccessRight,type Data} from './lib/model'
 import {About,Catalog,CourseDetails,LegacyRegistration,Price,Teachers,instagram} from './pages/public'
@@ -13,6 +15,7 @@ import {Applications,AuditLog,Categories,CourseEditor,CourseManager,Login,Passwo
 
 function PublicLayout({auth}:{auth:ReturnType<typeof useAuth>}){
   const {t}=useText()
+  const {pathname}=useLocation()
   const account=auth.staff?(auth.staff.role==='teacher'?'/dashboard':'/admin'):'/login'
   return <div className="public-shell">
     <a className="skip" href="#content">{t('skip')}</a>
@@ -22,7 +25,7 @@ function PublicLayout({auth}:{auth:ReturnType<typeof useAuth>}){
         <Link className="button secondary" to={account}>{t('staffPanel')}</Link></div>
     </nav></header>
     {isDemo&&<div className="demo-strip">{t('demoStrip')}</div>}
-    <main id="content"><Outlet/></main>
+    <main id="content"><div className="page-enter" key={pathname}><Outlet/></div></main>
     <footer className="site-footer"><p>{t('footerText')}</p>
       <div className="actions"><Link to="/about">{t('aboutAddress')}</Link><Link to="/price">{t('price')}</Link><Link to="/teachers">{t('teachers')}</Link>
         <a href={instagram} target="_blank" rel="noreferrer">Instagram · @orleu_akmola</a></div></footer>
@@ -54,7 +57,7 @@ function StaffLayout({auth,office=false}:{auth:ReturnType<typeof useAuth>;office
         {!office&&<NavLink to="/dashboard/profile"><UserRound size={18}/>{t('profile')}</NavLink>}
         <NavLink to={base+'/password'}><KeyRound size={18}/>{t('changePassword')}</NavLink></nav>
       <button className="button secondary" onClick={()=>void auth.logout()}><LogOut size={17}/>{t('logout')}</button>
-    </aside><main className="staff-content"><Outlet/></main></div></div>
+    </aside><main className="staff-content"><div className="page-enter" key={location.pathname}><Outlet/></div></main></div></div>
 }
 const blank:Data={courses:[],categories:[],tabs:[],teachers:[],settings:null}
 
@@ -66,15 +69,19 @@ export default function App(){
   const [revision,setRevision]=useState(0)
   const refresh=()=>setRevision(r=>r+1)
   const staffRoute=/^\/(?:admin|dashboard)(?:\/|$)/.test(location.pathname)
-  const fetchPublic=useCallback(()=>readData(),[])
+  // Cohorts are loaded together with courses so that cards appear complete.
+  const fetchPublic=useCallback(async()=>{
+    const [data]=await Promise.all([readData(),visibleGroups().then(groups=>remember('public:groups',groups),()=>undefined)])
+    return data
+  },[])
   const fetchStaff=useCallback(()=>staff&&staffRoute?readData(staff):Promise.resolve(blank),[staff,staffRoute])
-  const pub=useLoad(fetchPublic,revision)
-  const priv=useLoad(fetchStaff,revision,staffRoute?staff?.id:null)
+  const pub=useLoad(fetchPublic,revision,'public:data')
+  const priv=useLoad(fetchStaff,revision,staffRoute&&staff?'data':null)
   const data=pub.data||blank
   const staffData=priv.data||blank
   const publicPage=(page:React.ReactNode)=>pub.data?<>{pub.error&&<div className="wrap"><Feedback error retry={pub.retry}/></div>}{page}</>:<div className="wrap section"><Feedback pending={pub.pending} error={pub.error} retry={pub.retry}/></div>
-  const staffPage=(page:React.ReactNode)=>priv.pending&&!priv.data||priv.error?
-    <Feedback pending={priv.pending} error={priv.error} retry={priv.retry}/>:page
+  const staffPage=(page:React.ReactNode)=>priv.data?<>{priv.error&&<Feedback error retry={priv.retry}/>}{page}</>:
+    <Feedback pending={priv.pending} error={priv.error} retry={priv.retry}/>
   return <><ResetScroll/><Routes>
     <Route element={<PublicLayout auth={auth}/>}>
       <Route index element={publicPage(<Catalog key="all" data={data}/>)}/>

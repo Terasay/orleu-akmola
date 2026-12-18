@@ -1,4 +1,4 @@
-import {useCallback,useState} from 'react'
+import {useState} from 'react'
 import {ArrowLeft,ArrowRight,ChevronDown,MapPin,Phone,Printer,Search} from 'lucide-react'
 import {Link,Navigate,useParams,useSearchParams} from 'react-router-dom'
 import {ContactValue,Empty,Feedback,PageTitle,Portrait,SectionTitle} from '../components/ui'
@@ -52,9 +52,8 @@ function TeacherCard({teacher,courses}:{teacher:Teacher;courses:Course[]}){
   </div></article>
 }
 
-const allGroups=()=>visibleGroups()
 export function Catalog({data,seminars=false}:{data:Data;seminars?:boolean}){
-  const availability=useLoad(allGroups,0)
+  const availability=useLoad(visibleGroups,0,'public:groups')
   const {t,local}=useText()
   const trainer=useTrainer(data)
   const [params,setParams]=useSearchParams()
@@ -98,9 +97,8 @@ function CourseContent({course,data}:{course:Course;data:Data}){
   const {t,local}=useText()
   const period=usePeriod()
   const [params,setParams]=useSearchParams()
-  const load=useCallback(()=>visibleGroups(course.id),[course.id])
-  const state=useLoad(load,0,course.id)
-  const groups=state.data??[]
+  const state=useLoad(visibleGroups,0,'public:groups')
+  const groups=(state.data??[]).filter(group=>group.course_id===course.id)
   const selected=groups.find(group=>group.id===params.get('group'))??courseGroups(groups,course.id).current
   return <div className="wrap page stack">
     <Link className="text-link" to="/"><ArrowLeft size={17}/>{t('allCourses')}</Link>
@@ -167,7 +165,7 @@ export function Price({data}:{data:Data}){
 export function Teachers({data,detail=false}:{data:Data;detail?:boolean}){
   const {id}=useParams()
   const {t,local}=useText()
-  const availability=useLoad(allGroups,0)
+  const availability=useLoad(visibleGroups,0,'public:groups')
   const teacher=data.teachers.find(item=>item.id===id)
   if(detail) return teacher?<><PageTitle title={local(teacher,'name')} description={local(teacher,'position')}/>
     <section className="wrap section"><div className="teacher-detail"><Portrait key={teacher.photo} src={teacher.photo}/><div>

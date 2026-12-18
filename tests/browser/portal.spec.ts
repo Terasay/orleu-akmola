@@ -47,6 +47,8 @@ test('catalog shows tabs, search, statuses and both languages without overflow',
     for(const path of ['/','/courses/special-educational-needs','/about','/price']){
       await page.goto(path)
       await expect(page.getByRole('heading',{level:1})).toBeVisible()
+      // Transforms hide overflow while an animation runs.
+      await page.evaluate(()=>Promise.all(document.getAnimations().filter(item=>item.effect?.getTiming().iterations!==Infinity).map(item=>item.finished.catch(()=>undefined))))
       expect(await page.evaluate(()=>document.documentElement.scrollWidth),path+' '+width).toBe(width)
     }
   }

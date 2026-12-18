@@ -20,7 +20,7 @@ const teacherRights=['courses','groups','learners','attendance','reports']
 const blank:Account={id:'',name:'',email:'',role:'staff',blocked:false,permissions:teacherRights}
 export function Accounts(){
   const {t,translate}=useText()
-  const {data=[],pending,error,retry}=useLoad(load,0)
+  const {data=[],pending,error,retry}=useLoad(load,0,'accounts')
   const [selected,setSelected]=useState<Account|null>(null)
   const [role,setRole]=useState<Role>('staff')
   const [busy,setBusy]=useState(false)

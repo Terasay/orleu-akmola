@@ -37,7 +37,7 @@ export function GroupsPage({data,staff}:{data:Data;staff:Staff}){
   const period=usePeriod()
   const trainer=useTrainer(data)
   const office=staff.role!=='teacher'
-  const loaded=useLoad(manageGroups,0)
+  const loaded=useLoad(manageGroups,0,'groups')
   const [selected,setSelected]=useState<Cohort|null>(null)
   const {busy,message,run}=useAction(loaded.retry)
   const courses=courseTitles(data,local)
@@ -100,7 +100,7 @@ function GroupForm({group,data,courses,busy,save,close}:{group:Cohort;data:Data;
 
 export function ContactsPage({data}:{data:Data}){
   const {t,local}=useText()
-  const loaded=useLoad(manageContacts,0)
+  const loaded=useLoad(manageContacts,0,'contacts')
   const [contact,setContact]=useState<Contact|null>(null)
   const {busy,message,run}=useAction(loaded.retry)
   const courses=courseTitles(data,local)
@@ -137,7 +137,7 @@ export function ContactsPage({data}:{data:Data}){
 
 export function PaymentsPage({data}:{data:Data}){
   const {t,local,locale}=useText()
-  const loaded=useLoad(learning,0)
+  const loaded=useLoad(learning,0,'learning')
   const [query,setQuery]=useState('')
   const {busy,message,run}=useAction(loaded.retry)
   const titles=courseTitles(data,local)
@@ -172,7 +172,7 @@ const sum=(rows:Learner[])=>rows.reduce((total,r)=>total+r.amount,0)
 const count=(rows:Learner[],training:Training)=>rows.filter(r=>r.training===training).length
 export function Overview({data,staff}:{data:Data;staff:Staff}){
   const {t}=useText()
-  const loaded=useLoad(learning,0)
+  const loaded=useLoad(learning,0,'learning')
   const groups=new Set(loaded.data?.groups.filter(g=>staff.role!=='teacher'||data.courses.some(c=>c.id===g.course_id)).map(g=>g.id))
   const rows=(loaded.data?.learners??[]).filter(r=>groups.has(r.cohort_id))
   const paid=rows.filter(r=>r.state==='confirmed')
@@ -191,7 +191,7 @@ export function LearningPage({data,staff,report=false}:{data:Data;staff:Staff;re
   const {t,local}=useText()
   const period=usePeriod()
   const trainerOf=useTrainer(data)
-  const loaded=useLoad(learning,0)
+  const loaded=useLoad(learning,0,'learning')
   const [course,setCourse]=useState('')
   const [group,setGroup]=useState('')
   const [trainer,setTrainer]=useState('')

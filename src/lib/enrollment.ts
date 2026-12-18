@@ -62,9 +62,9 @@ export const normalizeInvite=(value:string)=>value.trim().replace(/[?#].*$/,'').
 
 const occupied=(data:Local,group:string,except='')=>data.learners.filter(r=>r.cohort_id===group&&r.id!==except&&(r.state==='confirmed'||(r.state==='held'&&!expired(r)))).length
 const expired=(learner:Learner)=>!!learner.held_until&&learner.held_until<=new Date().toISOString()
-export async function visibleGroups(course?:string):Promise<Availability[]>{
-  if(!isDemo) return result(await database().rpc('available_cohorts',{p_course:course??null}))
-  return localAvailability(store(),course)
+export async function visibleGroups():Promise<Availability[]>{
+  if(!isDemo) return result(await database().rpc('available_cohorts',{p_course:null}))
+  return localAvailability(store())
 }
 function localAvailability(data:Local,course?:string):Availability[]{
   const order={open:0,next:1,closed:2}
@@ -73,10 +73,6 @@ function localAvailability(data:Local,course?:string):Availability[]{
     capacity:group.capacity,starts_on:group.starts_on,ends_on:group.ends_on,enrollment:group.enrollment,
     available:Math.max(0,group.capacity-occupied(data,group.id)),
   })).sort((a,b)=>order[a.enrollment]-order[b.enrollment])
-}
-export async function publicContacts(course?:string):Promise<Contact[]>{
-  const rows=isDemo?store().contacts:result(await database().from('course_contacts').select('*').order('name'))??[]
-  return rows.filter((c:Contact)=>!c.course_id||c.course_id===course)
 }
 type Order={id?:string;state?:EnrollmentState;code?:string}
 const ordersKey='orleu-orders'

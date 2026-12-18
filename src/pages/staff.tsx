@@ -365,7 +365,7 @@ export function Applications({data,office}:{data:Data;office:boolean}){
   const [notice,setNotice]=useState(false)
   const [changing,setChanging]=useState('')
   const fetchRows=useCallback(()=>api.applications(),[])
-  const {data:applications=[],pending,error,retry}=useLoad(fetchRows,data)
+  const {data:applications=[],pending,error,retry}=useLoad(fetchRows,data,'applications')
   const courseTitle=(id:string)=>{const row=data.courses.find(c=>c.id===id);return row?local(row,'title'):'—'}
   const displayDate=(date:string)=>new Intl.DateTimeFormat(locale==='ru'?'ru-KZ':'kk-KZ',{dateStyle:'medium',timeStyle:'short'}).format(new Date(date))
   const fields=['date','first_name','last_name','phone','email','organization','course','comment','status']
@@ -395,7 +395,7 @@ export function Applications({data,office}:{data:Data;office:boolean}){
 }
 export function AuditLog(){
   const {t,translate,locale}=useText()
-  const {data=[],error,pending,retry}=useLoad(api.auditLog,0)
+  const {data=[],error,pending,retry}=useLoad(api.auditLog,0,'audit')
   const labels:Record<string,string>={courses:'programs',catalog_tabs:'tabs',categories:'categories',teachers:'teachers',course_variants:'variants',
     course_teachers:'assignments',site_settings:'settings',applications:'applications',profiles:'users',cohorts:'cohorts',course_contacts:'responsible',enrollments:'learners'}
   const operations:Record<string,string>={INSERT:'add',UPDATE:'edit',DELETE:'remove',INVITE:'invite',CONFIRM:'confirmPayment',REJECT:'rejectPayment',PASSWORD:'setPassword',RESET:'sendReset',REMOVE:'remove'}

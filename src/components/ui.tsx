@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {ChevronRight,GraduationCap,UserRound} from 'lucide-react'
 import {Link,useLocation} from 'react-router-dom'
 import {useText} from '../lib/i18n'
+import {pageChanged} from '../lib/version'
 
 export function Brand(){
   const {t}=useText()
@@ -26,8 +27,9 @@ export function SectionTitle({title}:{title:string}){
 export function Feedback({pending,error,retry}:{pending?:boolean;error?:boolean;retry?:()=>void}){
   const {t}=useText()
   if(!pending&&!error) return null
-  return <div className="notice" role={error?'alert':'status'}>{t(error?'error':'loading')}
-    {error&&retry&&<button className="secondary button" onClick={retry}>{t('retry')}</button>}</div>
+  if(!error) return <div className="skeleton" role="status"><span className="sr-only">{t('loading')}</span><i/><i/><i/></div>
+  return <div className="notice" role="alert">{t('error')}
+    {retry&&<button className="secondary button" onClick={retry}>{t('retry')}</button>}</div>
 }
 export function Empty(){
   const {t}=useText()
@@ -59,6 +61,7 @@ export function Language(){
 }
 export function ResetScroll(){
   const {pathname,hash}=useLocation()
+  useEffect(pageChanged,[pathname])
   useEffect(()=>{
     if(hash){
       const id=hash.slice(1)

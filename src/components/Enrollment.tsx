@@ -6,7 +6,7 @@ import {useLoad} from '../hooks/usePortal'
 import {isDemo} from '../lib/api'
 import {currency,useText} from '../lib/i18n'
 import {courseCover,hoursAt,minPrice,type Course,type Data} from '../lib/model'
-import {indicator,normalizePhone,orgTypes,payDemo,payable,publicContacts,receipt,regions,rememberedOrder,resumeEnrollment,signup,visibleGroups,type Availability} from '../lib/enrollment'
+import {indicator,manageContacts,normalizePhone,orgTypes,payDemo,payable,receipt,regions,rememberedOrder,resumeEnrollment,signup,visibleGroups,type Availability} from '../lib/enrollment'
 
 const uuid=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -43,8 +43,8 @@ export function TrainerCard({course,group,data}:{course:Course;group?:Availabili
 }
 export function Contacts({course}:{course?:string}){
   const {t,local}=useText()
-  const load=useCallback(()=>publicContacts(course),[course])
-  const {data=[]}=useLoad(load,0,course)
+  const contacts=useLoad(manageContacts,0,'public:contacts')
+  const data=(contacts.data??[]).filter(contact=>!contact.course_id||contact.course_id===course)
   if(!data.length) return null
   return <section className="panel contacts"><h2>{t('responsible')}</h2><div className="contact-cards">{data.map(contact=>
     <article key={contact.id} className="contact-card">
@@ -68,14 +68,13 @@ export function RegistrationPage({data}:{data:Data}){
   const {t,local}=useText()
   const navigate=useNavigate()
   const period=usePeriod()
-  const load=useCallback(()=>visibleGroups(),[])
-  const state=useLoad(load,0)
+  const state=useLoad(visibleGroups,0,'public:groups')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const group=state.data?.find(item=>item.id===id)
   const course=data.courses.find(item=>item.id===group?.course_id)
   const previous=rememberedOrder(id)
-  if(state.error||!state.data) return <div className="wrap page"><Feedback pending={state.pending} error={state.error} retry={state.retry}/></div>
+  if(!state.data) return <div className="wrap page"><Feedback pending={state.pending} error={state.error} retry={state.retry}/></div>
   if(!group||!course) return <div className="wrap page stack"><p className="notice">{t('group_unavailable')}</p><Link className="text-link" to="/">{t('allCourses')}</Link></div>
   const available=payable(group)&&!!data.settings?.applications_enabled
   async function send(event:FormEvent<HTMLFormElement>){
@@ -158,7 +157,7 @@ export function EnrollmentReceipt(){
   const [revision,setRevision]=useState(0)
   const [busy,setBusy]=useState(false)
   const [failure,setFailure]=useState('')
-  const state=useLoad(load,revision,id)
+  const state=useLoad(load,revision,'receipt:'+id)
   const order=state.data
   const waiting=order?.state==='held'&&!order.expired
   useEffect(()=>{
@@ -175,7 +174,7 @@ export function EnrollmentReceipt(){
     if(result.id) navigate('/enrollment/'+result.id,{replace:true})
     else setFailure(result.code||'error')
   })
-  if(!order) return <div className="wrap page">{state.error?<Feedback error retry={state.retry}/>:<p className="notice">{t(state.pending?'loading':'empty')}</p>}</div>
+  if(!order) return <div className="wrap page">{state.pending||state.error?<Feedback pending={state.pending} error={state.error} retry={state.retry}/>:<p className="notice">{t('empty')}</p>}</div>
   const title=order.state==='held'?(order.expired?'order_expired':'order_held'):'order_'+order.state
   return <div className="wrap page narrow stack"><section className="panel stack">
     {order.state==='held'&&!order.expired&&<Steps step={3}/>}
