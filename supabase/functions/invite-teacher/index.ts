@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { z } from 'npm:zod@4'
 
-const schema = z.object({ email: z.email().max(160), teacherId: z.uuid() })
+const schema = z.object({ email: z.string().trim().toLowerCase().max(160).regex(/^[a-z0-9._%+-]+@orleu\.edu\.kz$/), teacherId: z.uuid() })
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin')
   const allowed = (Deno.env.get('PORTAL_ORIGINS') || 'http://localhost:5173').split(',').map(x => x.trim())

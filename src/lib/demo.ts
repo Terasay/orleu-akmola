@@ -3,6 +3,7 @@ import type {Course,Data,Teacher} from './model'
 const id = (n:number)=> '00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 export const adminId=id(90)
 export const teacherId=id(91)
+export const coordinatorId=id(92)
 const teachers:Teacher[]= Array.from({length:12},(_,i)=>{
   const number=String(i+1).padStart(2,'0')
   return {id:id(30+i),name_ru:'Преподаватель '+number,name_kk:number+'-оқытушы',
@@ -108,17 +109,18 @@ const courses = items.map((item,i):Course=>({
   featured:item.kind==='course',
   demo:true,
   image:'',
+  payment_url:item.slug==='inclusive-classroom'?'https://beles.orleu.edu.kz/courses/course/80/':'',
 }))
 const tabs = [
-  {id:id(70),slug:'online-courses',title_ru:'Онлайн-курсы',title_kk:'Онлайн-курстар',filter_mode:'online' as const,sort_order:1},
-  {id:id(71),slug:'paid-courses',title_ru:'Платные курсы',title_kk:'Ақылы курстар',filter_mode:'paid' as const,sort_order:2},
+  {id:id(70),slug:'online-courses',title_ru:'Онлайн-курсы',title_kk:'Онлайн-курстар',filter_mode:'online' as const,sort_order:1,visible:true},
+  {id:id(71),slug:'paid-courses',title_ru:'Платные курсы',title_kk:'Ақылы курстар',filter_mode:'paid' as const,sort_order:2,visible:true},
 ]
 export const demoData:Data = {
   courses,categories,tabs,teachers,settings:{
     id:1,
-    address_ru:'г. Кокшетау, ул. Сатпаева, 1Б (тестовый адрес)',
-    address_kk:'Көкшетау қ., Сәтбаев көш., 1Б (тесттік мекенжай)',
-    phone:'+7 (000) 000-00-00',
+    address_ru:'г. Кокшетау, ул. Абая, 71',
+    address_kk:'Көкшетау қ., Абай к-сі, 71',
+    phone:'+7 (7162) 25-46-50',
     email:'akmola@example.test',
     applications_enabled:true,
     about_ru:'Институт профессионального развития по Акмолинской области — филиал Национального центра повышения квалификации «Өрлеу». Институт организует обучение и методическую поддержку педагогов региона.',

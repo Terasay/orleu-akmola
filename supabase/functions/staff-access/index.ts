@@ -4,10 +4,14 @@ import {z} from 'npm:zod@4'
 const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const origins=(Deno.env.get('PORTAL_ORIGINS')??Deno.env.get('PORTAL_PUBLIC_URL')??'http://localhost:5173').split(',').map(value=>new URL(value.trim()).origin)
 const password=z.string().min(14).max(72)
+const permissions=z.array(z.enum(['courses','groups','learners','attendance','reports','payments','tabs','contacts'])).max(8)
+const role=z.enum(['admin','staff','teacher'])
+const name=z.string().trim().min(2).max(160)
+const corporate=z.string().trim().toLowerCase().max(160).regex(/^[a-z0-9._%+-]+@orleu\.edu\.kz$/)
 const body=z.discriminatedUnion('action',[
   z.object({action:z.literal('list')}),
-  z.object({action:z.literal('save'),id:z.uuid(),role:z.enum(['admin','teacher']),blocked:z.boolean(),
-    permissions:z.array(z.enum(['courses','groups','learners','attendance','reports'])).max(5)}),
+  z.object({action:z.literal('save'),id:z.uuid(),role,blocked:z.boolean(),name:name.or(z.literal('')),permissions}),
+  z.object({action:z.literal('create'),email:corporate,name,role:z.enum(['admin','staff']),permissions,password}),
   z.object({action:z.literal('password'),id:z.uuid(),password}),
   z.object({action:z.literal('reset'),id:z.uuid()}),
   z.object({action:z.literal('remove'),id:z.uuid()}),
@@ -16,7 +20,8 @@ const body=z.discriminatedUnion('action',[
 
 Deno.serve(async req=>{
   const requestOrigin=req.headers.get('Origin')
-  const headers={'Access-Control-Allow-Origin':requestOrigin&&origins.includes(requestOrigin)?requestOrigin:origins[0],Vary:'Origin','Access-Control-Allow-Methods':'POST, OPTIONS',
+  const portal=requestOrigin&&origins.includes(requestOrigin)?requestOrigin:origins[0]
+  const headers={'Access-Control-Allow-Origin':portal,Vary:'Origin','Access-Control-Allow-Methods':'POST, OPTIONS',
     'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Cache-Control':'no-store'}
   const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
   if(req.method==='OPTIONS') return new Response(null,{headers})
@@ -46,9 +51,21 @@ Deno.serve(async req=>{
       rows.push(...data.users.map(u=>({id:u.id,email:u.email})))
       if(data.users.length<200) break
     }
-    const {data,error}=await db.from('profiles').select('id,role,blocked,permissions')
+    const {data,error}=await db.from('profiles').select('id,name,role,blocked,permissions')
     if(error) return json({},503)
     return json(data.map(p=>({...p,email:rows.find(r=>r.id===p.id)?.email??''})))
+  }
+  if(command.action==='create'){
+    const created=await db.auth.admin.createUser({email:command.email,password:command.password,email_confirm:true})
+    if(created.error) return json({},409)
+    const id=created.data.user.id
+    const profile=await db.from('profiles').insert({id,role:command.role,name:command.name,permissions:command.permissions,password_change_required:true})
+    if(profile.error){
+      await db.auth.admin.deleteUser(id)
+      return json({},409)
+    }
+    await db.from('audit_logs').insert({actor_id:user.id,entity:'profiles',entity_id:id,operation:'INSERT'})
+    return json({},201)
   }
   if(command.id===user.id) return json({},403)
   const {data:target}=await db.from('profiles').select('id,blocked').eq('id',command.id).maybeSingle()
@@ -61,6 +78,8 @@ Deno.serve(async req=>{
     if(error) return json({},403)
   }
   if(command.action==='save'){
+    const renamed=await db.from('profiles').update({name:command.name}).eq('id',command.id)
+    if(renamed.error) return json({},503)
     // PostgreSQL checks the block even for existing sessions.
     const ban=await db.auth.admin.updateUserById(command.id,{ban_duration:command.blocked?'876000h':'none'})
     if(ban.error) return json({},409)
@@ -76,7 +95,7 @@ Deno.serve(async req=>{
   if(command.action==='reset'){
     const account=await db.auth.admin.getUserById(command.id)
     if(!account.data.user?.email) return json({},404)
-    const sent=await db.auth.resetPasswordForEmail(account.data.user.email,{redirectTo:origin+'/login'})
+    const sent=await db.auth.resetPasswordForEmail(account.data.user.email,{redirectTo:portal+'/login'})
     if(sent.error) return json({},409)
   }
   await db.from('audit_logs').insert({actor_id:user.id,entity:'profiles',entity_id:command.id,operation:command.action.toUpperCase()})

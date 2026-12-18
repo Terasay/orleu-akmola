@@ -6,6 +6,8 @@ let pg:PGlite
 const admin='90000000-0000-4000-8000-000000000001'
 const teacher='90000000-0000-4000-8000-000000000002'
 const linked='90000000-0000-4000-8000-000000000003'
+const cashier='90000000-0000-4000-8000-000000000008'
+const methodist='90000000-0000-4000-8000-000000000009'
 const cat='90000000-0000-4000-8000-000000000004'
 const own='90000000-0000-4000-8000-000000000005'
 const other='90000000-0000-4000-8000-000000000006'
@@ -22,7 +24,7 @@ beforeAll(async()=>{
   pg=new PGlite()
   // Minimal interfaces supplied by Supabase Auth and Storage in a deployed stack.
   await pg.exec(`
-    create role anon; create role authenticated; create role service_role;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create schema storage;
     create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable
@@ -40,12 +42,14 @@ beforeAll(async()=>{
   await pg.exec(await readFile(new URL('../supabase/migrations/20261217000300_placeholder_content.sql',import.meta.url),'utf8'))
   await pg.exec(await readFile(new URL('../supabase/migrations/20261217000400_reference_alignment.sql',import.meta.url),'utf8'))
   await pg.exec(await readFile(new URL('../supabase/migrations/20261217000500_catalog_tabs.sql',import.meta.url),'utf8'))
-  for(const file of ['20261217000600_enrollment.sql','20261217000700_staff_access.sql','20261217000800_reconciliation.sql','20261217000900_next_cohort.sql','20261217001000_direct_enrollment.sql'])
+  for(const file of ['20261217000600_enrollment.sql','20261217000700_staff_access.sql','20261217000800_reconciliation.sql','20261217000900_next_cohort.sql','20261217001000_direct_enrollment.sql','20261217001100_staff_service_grants.sql',
+    '20261218000100_staff_role.sql','20261218000200_paid_enrollment.sql'])
     await pg.exec(await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8'))
   await pg.exec(await readFile(new URL('../supabase/seed.sql',import.meta.url),'utf8'))
   await pg.exec(`
-    insert into auth.users values ('${admin}'),('${teacher}');
+    insert into auth.users values ('${admin}'),('${teacher}'),('${cashier}'),('${methodist}');
     insert into public.profiles(id,role) values ('${admin}','admin'),('${teacher}','teacher');
+    insert into public.profiles(id,role,permissions) values ('${cashier}','staff','{payments}'),('${methodist}','staff','{courses,groups,learners,tabs,contacts}');
     insert into public.teachers(id,profile_id,name_ru,name_kk) values ('${linked}','${teacher}','Тест','Тест');
     insert into public.categories(id,name_ru,name_kk) values ('${cat}','Тест','Тест');
     insert into public.courses(id,slug,title_ru,title_kk,category_id,kind,format,status)
@@ -119,41 +123,132 @@ describe('database authorization',()=>{
     expect((await pg.query('select id from public.courses where id in ($1,$2)',[own,created])).rows).toEqual([])
   })
 
-  it('enrolls immediately, keeps the link private and opens a waitlist when the group fills',async()=>{
-    await choose('none')
-    const group='90000000-0000-4000-8000-000000000020'
-    const link='https://chat.whatsapp.com/MockInvite1234'
-    await pg.query("insert into public.cohorts(id,course_id,name,capacity,price,enrollment,whatsapp) values ($1,$2,'1',1,7000,'open',$3)",[group,other,link])
-    const reserve=(id:string,email:string,wait=false)=>pg.query<{id:string;state:string;amount:number}>(
-      "select * from public.enroll_without_payment($1,'Синтетический педагог',$2,'+77000000001','Учебный район',true,$3)",[id,email,wait])
+  const group='90000000-0000-4000-8000-000000000020'
+  const link='https://chat.whatsapp.com/MockInvite1234'
+  const payment='https://beles.orleu.edu.kz/courses/course/79/'
+  const service=async()=>{await choose('none');await pg.exec('set role service_role')}
+  const register=async(cohort:string,email:string,consent=true)=>{
+    await service()
+    return (await pg.query<{id:string;state:string;amount:number}>(
+      "select * from public.register_learner($1,'Синтетический педагог',$2,'+77000000001','akmola','Учебный район','school','','Учитель',$3)",[cohort,email,consent])).rows[0]
+  }
+  const receipt=async(id:string)=>{
     await choose('anon')
-    await expect(reserve(group,'anon@example.test')).rejects.toThrow(/permission denied/)
+    return (await pg.query<Record<string,unknown>>('select state,whatsapp,payment_url,expired,can_resume from public.enrollment_receipt($1)',[id])).rows[0]
+  }
+  const pay=(id:string,reference:string,success=true)=>pg.query('select public.confirm_payment($1,$2,$3)',[id,success,reference])
+  it('holds a seat, reveals the chat only after confirmed payment and offers the next cohort',async()=>{
+    await choose('none')
+    await pg.query("insert into public.cohorts(id,course_id,name,capacity,price,enrollment,whatsapp,payment_url) values ($1,$2,'01',1,7000,'open',$3,$4)",[group,other,link,payment])
+    await choose('anon')
+    await expect(pg.query("select * from public.register_learner($1,'Имя','a@example.test','+77000000001','','Район','','','',true)",[group])).rejects.toThrow(/permission denied/)
+    await expect(pay(group,'R-1')).rejects.toThrow(/permission denied/)
     await expect(pg.query('select whatsapp from public.cohorts')).rejects.toThrow(/permission denied/)
     await expect(submit(other,'legacy@example.test')).rejects.toThrow('use_course_enrollment')
-    await pg.exec('reset role; set role service_role')
-    const [entry]=(await reserve(group,'first@example.test')).rows
-    expect(entry).toMatchObject({state:'confirmed',amount:0})
-    await expect(reserve(group,'full@example.test')).rejects.toThrow('group_full')
-    await choose('anon')
-    expect((await pg.query('select * from public.enrollment_receipt($1)',[entry.id])).rows).toEqual([{state:'confirmed',whatsapp:link,can_resume:false}])
-    const [{id:next}]=(await pg.query<{id:string}>("select id from public.available_cohorts($1) where enrollment='next'",[other])).rows
-    await pg.exec('reset role; set role service_role')
-    const [queued]=(await reserve(next,'queued@example.test',true)).rows
-    await choose('anon')
-    expect((await pg.query('select * from public.enrollment_receipt($1)',[queued.id])).rows).toEqual([{state:'waitlist',whatsapp:null,can_resume:false}])
-    await choose('authenticated',teacher)
-    expect((await pg.query('select id from public.enrollments')).rows).toEqual([])
+    await expect(register(group,'first@example.test',false)).rejects.toThrow('invalid_enrollment')
+    const entry=await register(group,'first@example.test')
+    expect(entry).toMatchObject({state:'held',amount:7000})
+    await expect(register(group,'first@example.test')).rejects.toThrow('already_registered')
+    await expect(register(group,'full@example.test')).rejects.toThrow('group_full')
+    expect(await receipt(entry.id)).toEqual({state:'held',whatsapp:null,payment_url:payment,expired:false,can_resume:false})
+    expect((await pg.query('select name,available,enrollment from public.available_cohorts($1)',[other])).rows)
+      .toEqual([{name:'01',available:0,enrollment:'open'},{name:'02',available:1,enrollment:'next'}])
+
+    for(const user of [methodist,teacher]){
+      await choose('authenticated',user)
+      expect((await pg.query('select id from public.enrollments')).rows).toEqual([])
+      await expect(pay(entry.id,'R-1')).rejects.toThrow('forbidden')
+    }
+    await choose('authenticated',cashier)
+    expect((await pg.query('select id from public.enrollments')).rows).toEqual([{id:entry.id}])
+    await expect(pg.exec("update public.enrollments set state='confirmed'")).rejects.toThrow(/permission denied/)
+    await expect(pay(entry.id,' ')).rejects.toThrow('invalid_reference')
+    await pay(entry.id,'R-100')
+    await expect(pay(entry.id,'R-101')).rejects.toThrow('not_pending')
+    expect(await receipt(entry.id)).toEqual({state:'confirmed',whatsapp:link,payment_url:null,expired:false,can_resume:false})
+    await choose('authenticated',methodist)
+    expect((await pg.query('select name from public.enrollments')).rows).toHaveLength(1)
     await expect(pg.query("select public.mark_learning($1,'started',null,null)",[entry.id])).rejects.toThrow('forbidden')
     await choose('authenticated',admin)
-    await pg.query("select public.mark_learning($1,'started','2026-12-17',true)",[entry.id])
+    await pg.query("select public.mark_learning($1,'started','2026-12-18',true)",[entry.id])
     expect((await pg.query('select present from public.attendance')).rows).toEqual([{present:true}])
+  })
+  it('releases expired holds without overbooking and rejects a reused receipt',async()=>{
+    await choose('authenticated',admin)
     await pg.query('update public.cohorts set capacity=2 where id=$1',[group])
-    await pg.exec('reset role; set role service_role')
-    await reserve(group,'second@example.test')
+    const late=await register(group,'late@example.test')
     await choose('authenticated',admin)
     await expect(pg.query('update public.cohorts set capacity=1 where id=$1',[group])).rejects.toThrow('capacity_conflict')
-    await pg.query("update public.cohorts set enrollment='open' where id=$1",[next])
-    await pg.exec('reset role; set role service_role')
-    expect((await pg.query('select state from public.resume_enrollment($1)',[queued.id])).rows).toEqual([{state:'confirmed'}])
+    await choose('none')
+    await pg.query("update public.enrollments set held_until=now()-interval '1 minute' where id=$1",[late.id])
+    expect(await receipt(late.id)).toMatchObject({state:'held',expired:true,payment_url:null})
+    const second=await register(group,'second@example.test')
+    await choose('authenticated',cashier)
+    await expect(pay(late.id,'R-200')).rejects.toThrow('group_full')
+    await expect(pay(second.id,'R-100')).rejects.toThrow('duplicate_reference')
+    await pay(second.id,'',false)
+    expect(await receipt(second.id)).toMatchObject({state:'failed',whatsapp:null})
+    await choose('authenticated',cashier)
+    await pay(late.id,'R-200')
+    expect(await receipt(late.id)).toMatchObject({state:'confirmed',whatsapp:link})
+  })
+  it('accepts paid registration for the next cohort and converts an earlier waitlist entry',async()=>{
+    await choose('none')
+    const {id:next}=(await pg.query<{id:string}>("select id from public.cohorts where course_id=$1 and enrollment='next'",[other])).rows[0]
+    const queued=(await pg.query<{id:string}>("insert into public.enrollments(cohort_id,name,email,phone,district,state,amount) values ($1,'Синтетический педагог','queued@example.test','+77000000001','Учебный район','waitlist',0) returning id",[next])).rows[0]
+    expect(await receipt(queued.id)).toMatchObject({state:'waitlist',can_resume:true})
+    await service()
+    expect((await pg.query('select state,amount from public.resume_enrollment($1)',[queued.id])).rows).toEqual([{state:'held',amount:7000}])
+    await choose('authenticated',admin)
+    await pg.query("update public.cohorts set enrollment='closed' where id=$1",[next])
+    await expect(register(next,'closed@example.test')).rejects.toThrow('group_unavailable')
+    await choose('none')
+    const free='90000000-0000-4000-8000-000000000021'
+    await pg.query("insert into public.cohorts(id,course_id,name,capacity,price,enrollment,whatsapp) values ($1,$2,'free',5,0,'open',$3)",[free,other,link])
+    expect((await register(free,'free@example.test')).state).toBe('confirmed')
+  })
+  it('publishes the customer address instead of placeholders',async()=>{
+    await choose('anon')
+    const {rows:[row]}=await pg.query<{address_ru:string;address_kk:string;phone:string}>('select address_ru,address_kk,phone from public.site_settings')
+    expect(row.address_ru).toContain('Абая, 71')
+    expect(row.address_kk).toContain('Абай к-сі, 71')
+    expect(row.phone).toBe('+7 (7162) 25-46-50')
+  })
+  it('lets the staff function create accounts and change rights',async()=>{
+    const created='90000000-0000-4000-8000-000000000010'
+    await choose('none')
+    await pg.query('insert into auth.users values ($1)',[created])
+    await service()
+    await pg.query("insert into public.profiles(id,role,name,permissions,password_change_required) values ($1,'staff','Демо','{reports}',true)",[created])
+    await pg.query("select public.update_staff_access($1,$2,'staff',false,'{payments,contacts}',null)",[admin,created])
+    await pg.query("update public.profiles set name='Демо сотрудник' where id=$1",[created])
+    expect((await pg.query('select role,name,permissions from public.profiles where id=$1',[created])).rows).toEqual([{role:'staff',name:'Демо сотрудник',permissions:['payments','contacts']}])
+    await choose('authenticated',created)
+    expect((await pg.query('select id from public.enrollments')).rows).toEqual([])
+  })
+  it('limits office staff to granted rights',async()=>{
+    const cohort="insert into public.cohorts(course_id,name,capacity,price,enrollment) values ($1,'office',5,0,'closed')"
+    const contact="insert into public.course_contacts(name,phone,position_ru,position_kk) values('Демо','','Методист','Әдіскер')"
+    await choose('authenticated',methodist)
+    expect((await pg.query('select id from public.courses where id=$1',[hidden])).rows).toHaveLength(1)
+    await pg.query(cohort,[hidden])
+    await pg.exec(contact)
+    await pg.exec("update public.catalog_tabs set visible=false where slug='paid-courses'")
+    await pg.query('insert into storage.objects(bucket_id,name) values ($1,$2)',['course-covers','cover.jpg'])
+    await expect(pg.query("update public.cohorts set payment_url='https://example.test/pay' where id=$1",[group])).rejects.toThrow(/official_payment_url/)
+    await expect(pg.query("update public.cohorts set starts_on='2027-02-02',ends_on='2027-02-01' where id=$1",[group])).rejects.toThrow(/cohort_period/)
+    await expect(pg.exec("update public.profiles set permissions='{payments}'")).rejects.toThrow(/permission denied/)
+    expect((await pg.query('update public.site_settings set applications_enabled=false returning id')).rows).toEqual([])
+    await choose('authenticated',cashier)
+    await expect(pg.query(cohort,[hidden])).rejects.toThrow(/row-level security/)
+    await expect(pg.exec(contact)).rejects.toThrow(/row-level security/)
+    await expect(pg.query('insert into storage.objects(bucket_id,name) values ($1,$2)',['course-covers','bad.jpg'])).rejects.toThrow(/row-level security/)
+    await expect(pg.query('select public.remove_course($1)',[hidden])).rejects.toThrow('Forbidden')
+    await choose('none')
+    await pg.query('update public.profiles set blocked=true where id=$1',[cashier])
+    await choose('authenticated',cashier)
+    expect((await pg.query('select id from public.enrollments')).rows).toEqual([])
+    await choose('anon')
+    expect((await pg.query('select name from public.course_contacts')).rows).toEqual([{name:'Демо'}])
   })
 })

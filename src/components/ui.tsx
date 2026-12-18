@@ -1,5 +1,5 @@
-import {useEffect,useState,type ReactNode} from 'react'
-import {ArrowRight,ChevronRight,GraduationCap,Landmark,MapPin,UserRound} from 'lucide-react'
+import {useEffect,useState} from 'react'
+import {ChevronRight,GraduationCap,UserRound} from 'lucide-react'
 import {Link,useLocation} from 'react-router-dom'
 import {useText} from '../lib/i18n'
 
@@ -14,9 +14,6 @@ export function Brand(){
       <div className="site-title-sub">{t('brandSub')}</div>
     </div>
   </Link>
-}
-export function LinkButton({to,children,secondary=false}:{to:string;children:ReactNode;secondary?:boolean}){
-  return <Link to={to} className={'button'+(secondary?' secondary':'')}>{children}<ArrowRight size={17}/></Link>
 }
 export function PageTitle({title,description}:{title:string;description?:string}){
   const {t}=useText()
@@ -40,11 +37,7 @@ export function Portrait({src}:{src:string}){
   const [failed,setFailed]=useState(false)
   return <div className="portrait">{src&&!failed?<img loading="lazy" alt="" src={src} onError={()=>setFailed(true)}/>:<UserRound size={66} strokeWidth={1.25}/>}</div>
 }
-export function Placeholder({kind='institute'}:{kind?:'institute'|'map'}){
-  const Icon=kind==='map'?MapPin:Landmark
-  return <div className={'placeholder placeholder-'+kind} aria-hidden="true"><span><Icon size={47} strokeWidth={1.4}/></span></div>
-}
-export function isPlaceholderContact(kind:'phone'|'email',value:string){
+function isPlaceholderContact(kind:'phone'|'email',value:string){
   const destination=kind==='phone'?value.replace(/[^+\d]/g,''):value.trim()
   return !destination||(kind==='phone'?destination==='+70000000000':destination.endsWith('.test'))
 }
@@ -57,10 +50,10 @@ export function Language(){
   const {change,locale}=useText()
   return <div className="language-switch">
     <button type="button" className={'lang-btn'+(locale==='kk'?' active':'')} lang="kk" aria-pressed={locale==='kk'} onClick={()=>void change('kk')}>
-      🇰🇿 KZ
+      ҚАЗ
     </button>
     <button type="button" className={'lang-btn'+(locale==='ru'?' active':'')} lang="ru" aria-pressed={locale==='ru'} onClick={()=>void change('ru')}>
-      🇷🇺 RU
+      РУС
     </button>
   </div>
 }

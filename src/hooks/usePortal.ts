@@ -33,7 +33,7 @@ export function useAuth(){
       if(!active||request!==generation||!client) return
       setPending(true)
       try {
-        const {data}=session?await client.from('profiles').select('id,role,blocked,permissions,password_change_required').eq('id',session.user.id).maybeSingle():{data:null}
+        const {data}=session?await client.from('profiles').select('id,name,role,blocked,permissions,password_change_required').eq('id',session.user.id).maybeSingle():{data:null}
         if(active&&request===generation) setStaff(data&&!data.blocked?{...data,email:session?.user.email}:null)
       } finally {
         if(active&&request===generation) setPending(false)
